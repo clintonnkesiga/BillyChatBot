@@ -1,0 +1,115 @@
+<?php
+
+namespace Tests\Feature;
+
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+class BotWebhookTest extends TestCase
+{
+    use RefreshDatabase;
+
+    #[Test]
+    public function telegram_webhook_sets_default_repository_and_replies(): void
+    {
+        config()->set('services.github.allowed_repositories', '');
+        config()->set('services.telegram.bot_token', 'telegram-token');
+        config()->set('services.telegram.webhook_secret', 'shared-secret');
+
+        Http::fake([
+            'https://api.telegram.org/*' => Http::response(['ok' => true], 200),
+        ]);
+
+        $response = $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'use acme/billing',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ]);
+
+        $response->assertOk();
+
+        $this->assertDatabaseHas('repository_connections', [
+            'full_name' => 'acme/billing',
+        ]);
+
+        $this->assertDatabaseHas('chat_sessions', [
+            'channel' => 'telegram',
+            'external_chat_id' => '1001',
+        ]);
+
+        $this->assertDatabaseHas('command_logs', [
+            'channel' => 'telegram',
+            'action' => 'use_repository',
+            'status' => 'success',
+        ]);
+    }
+
+    #[Test]
+    public function telegram_webhook_can_show_pull_request_details_from_github(): void
+    {
+        config()->set('services.github.token', 'github-token');
+        config()->set('services.github.allowed_repositories', '');
+        config()->set('services.telegram.bot_token', 'telegram-token');
+        config()->set('services.telegram.webhook_secret', 'shared-secret');
+
+        Http::fake([
+            'https://api.github.com/repos/acme/billing/pulls/42' => Http::response([
+                'title' => 'Add PR bot workflow',
+                'state' => 'open',
+                'mergeable' => true,
+                'html_url' => 'https://github.com/acme/billing/pull/42',
+                'body' => 'Implements the first PR bot slice.',
+                'user' => ['login' => 'octocat'],
+                'head' => ['ref' => 'feature/pr-bot', 'sha' => 'abc123'],
+                'base' => ['ref' => 'main'],
+            ], 200),
+            'https://api.github.com/repos/acme/billing/pulls/42/files' => Http::response([
+                ['filename' => 'app/Services/Bot/BotCommandHandler.php', 'status' => 'modified'],
+                ['filename' => 'app/Services/GitHub/GitHubPullRequestService.php', 'status' => 'added'],
+            ], 200),
+            'https://api.github.com/repos/acme/billing/commits/abc123/status' => Http::response([
+                'state' => 'success',
+                'total_count' => 1,
+                'statuses' => [
+                    ['context' => 'ci/test', 'state' => 'success'],
+                ],
+            ], 200),
+            'https://api.telegram.org/*' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'use acme/billing',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ])->assertOk();
+
+        $response = $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'show #42',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ]);
+
+        $response->assertOk();
+
+        $this->assertDatabaseHas('command_logs', [
+            'channel' => 'telegram',
+            'action' => 'show_pull_request',
+            'pull_request_number' => 42,
+            'status' => 'success',
+        ]);
+    }
+}

@@ -1,0 +1,309 @@
+<?php
+
+namespace App\Services\GitHub;
+
+use Illuminate\Contracts\Cache\Repository as CacheRepository;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+
+class GitHubPullRequestService
+{
+    public function __construct(
+        private readonly CacheRepository $cache,
+    ) {
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function getPullRequest(string $repository, int $pullRequestNumber): array
+    {
+        return $this->repositoryClient($repository)
+            ->get("/repos/{$repository}/pulls/{$pullRequestNumber}")
+            ->throw()
+            ->json();
+    }
+
+    /**
+     * @return array{mode:string,app_id:?string}
+     */
+    public function authMode(): array
+    {
+        return [
+            'mode' => $this->usesGitHubApp() ? 'github_app' : 'token',
+            'app_id' => $this->usesGitHubApp() ? (string) config('services.github.app_id') : null,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function getAuthenticatedApp(): array
+    {
+        if (! $this->usesGitHubApp()) {
+            throw new RuntimeException('GitHub App credentials are not configured.');
+        }
+
+        return $this->appClient()
+            ->get('/app')
+            ->throw()
+            ->json();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function getRepositoryInstallation(string $repository): array
+    {
+        if (! $this->usesGitHubApp()) {
+            throw new RuntimeException('GitHub App credentials are not configured.');
+        }
+
+        return $this->appClient()
+            ->get("/repos/{$repository}/installation")
+            ->throw()
+            ->json();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function getRepository(string $repository): array
+    {
+        return $this->repositoryClient($repository)
+            ->get("/repos/{$repository}")
+            ->throw()
+            ->json();
+    }
+
+    /**
+     * @return array{pull_request: array<string, mixed>, files: array<int, array<string, mixed>>, checks: array<string, mixed>}
+     */
+    public function getPullRequestSummary(string $repository, int $pullRequestNumber): array
+    {
+        $pullRequest = $this->getPullRequest($repository, $pullRequestNumber);
+        $files = $this->repositoryClient($repository)
+            ->get("/repos/{$repository}/pulls/{$pullRequestNumber}/files")
+            ->throw()
+            ->json();
+
+        $headSha = (string) data_get($pullRequest, 'head.sha', '');
+        $checks = $headSha !== '' ? $this->getCommitChecks($repository, $headSha) : [
+            'state' => 'unknown',
+            'statuses' => [],
+            'total_count' => 0,
+        ];
+
+        return [
+            'pull_request' => $pullRequest,
+            'files' => is_array($files) ? $files : [],
+            'checks' => $checks,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function submitReview(string $repository, int $pullRequestNumber, string $event, string $body = ''): array
+    {
+        return $this->repositoryClient($repository)
+            ->post("/repos/{$repository}/pulls/{$pullRequestNumber}/reviews", [
+                'event' => match ($event) {
+                    'approve' => 'APPROVE',
+                    'request-changes' => 'REQUEST_CHANGES',
+                    default => 'COMMENT',
+                },
+                'body' => $body,
+            ])
+            ->throw()
+            ->json();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function addComment(string $repository, int $pullRequestNumber, string $body): array
+    {
+        return $this->repositoryClient($repository)
+            ->post("/repos/{$repository}/issues/{$pullRequestNumber}/comments", [
+                'body' => $body,
+            ])
+            ->throw()
+            ->json();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function merge(string $repository, int $pullRequestNumber, string $method): array
+    {
+        return $this->repositoryClient($repository)
+            ->put("/repos/{$repository}/pulls/{$pullRequestNumber}/merge", [
+                'merge_method' => $method,
+            ])
+            ->throw()
+            ->json();
+    }
+
+    private function repositoryClient(string $repository): PendingRequest
+    {
+        $token = (string) config('services.github.token');
+
+        if ($this->usesGitHubApp()) {
+            return Http::withToken($this->installationTokenForRepository($repository))
+                ->baseUrl('https://api.github.com')
+                ->acceptJson()
+                ->withHeaders([
+                    'X-GitHub-Api-Version' => '2022-11-28',
+                ]);
+        }
+
+        if ($token === '') {
+            throw new RuntimeException('GitHub credentials are not configured. Set GITHUB_TOKEN or configure GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY.');
+        }
+
+        return $this->baseClient()->withToken($token);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function getCommitChecks(string $repository, string $sha): array
+    {
+        try {
+            $response = $this->repositoryClient($repository)
+                ->get("/repos/{$repository}/commits/{$sha}/status")
+                ->throw()
+                ->json();
+
+            return is_array($response) ? $response : [
+                'state' => 'unknown',
+                'statuses' => [],
+                'total_count' => 0,
+            ];
+        } catch (RequestException) {
+            return [
+                'state' => 'unknown',
+                'statuses' => [],
+                'total_count' => 0,
+            ];
+        }
+    }
+
+    private function installationTokenForRepository(string $repository): string
+    {
+        $cacheKey = 'github.installation-token.'.$repository;
+
+        /** @var array{token:string,expires_at:string}|null $cached */
+        $cached = $this->cache->get($cacheKey);
+
+        if (is_array($cached) && isset($cached['token'], $cached['expires_at'])) {
+            $expiresAt = Carbon::parse($cached['expires_at']);
+
+            if ($expiresAt->isFuture()) {
+                return $cached['token'];
+            }
+        }
+
+        $installationId = $this->installationIdForRepository($repository);
+        $payload = $this->appClient()
+            ->post("/app/installations/{$installationId}/access_tokens")
+            ->throw()
+            ->json();
+
+        if (! is_array($payload) || ! isset($payload['token'], $payload['expires_at'])) {
+            throw new RuntimeException("GitHub App token response was invalid for repository [{$repository}].");
+        }
+
+        $expiresAt = Carbon::parse((string) $payload['expires_at'])->subMinute();
+
+        $this->cache->put($cacheKey, [
+            'token' => $payload['token'],
+            'expires_at' => $expiresAt->toIso8601String(),
+        ], $expiresAt);
+
+        return (string) $payload['token'];
+    }
+
+    private function installationIdForRepository(string $repository): int
+    {
+        $cacheKey = 'github.installation-id.'.$repository;
+
+        /** @var int|null $cached */
+        $cached = $this->cache->get($cacheKey);
+
+        if (is_int($cached)) {
+            return $cached;
+        }
+
+        $payload = $this->getRepositoryInstallation($repository);
+
+        $installationId = (int) data_get($payload, 'id');
+
+        if ($installationId <= 0) {
+            throw new RuntimeException("Billy's GitHub App is not installed on repository [{$repository}].");
+        }
+
+        $this->cache->forever($cacheKey, $installationId);
+
+        return $installationId;
+    }
+
+    private function appClient(): PendingRequest
+    {
+        return $this->baseClient()->withToken($this->appJwt(), 'Bearer');
+    }
+
+    private function baseClient(): PendingRequest
+    {
+        return Http::baseUrl('https://api.github.com')
+            ->acceptJson()
+            ->withHeaders([
+                'X-GitHub-Api-Version' => '2022-11-28',
+            ]);
+    }
+
+    private function usesGitHubApp(): bool
+    {
+        return (string) config('services.github.app_id') !== ''
+            && (string) config('services.github.app.private_key') !== '';
+    }
+
+    private function appJwt(): string
+    {
+        $appId = (string) config('services.github.app_id');
+        $privateKey = str_replace('\n', "\n", (string) config('services.github.app.private_key'));
+
+        if ($appId === '' || trim($privateKey) === '') {
+            throw new RuntimeException('GitHub App credentials are not configured.');
+        }
+
+        $now = time();
+        $header = $this->base64UrlEncode(json_encode([
+            'alg' => 'RS256',
+            'typ' => 'JWT',
+        ], JSON_THROW_ON_ERROR));
+        $payload = $this->base64UrlEncode(json_encode([
+            'iat' => $now - 60,
+            'exp' => $now + 540,
+            'iss' => $appId,
+        ], JSON_THROW_ON_ERROR));
+
+        $signatureInput = $header.'.'.$payload;
+        $signature = '';
+
+        if (! openssl_sign($signatureInput, $signature, $privateKey, OPENSSL_ALGO_SHA256)) {
+            throw new RuntimeException('Unable to sign GitHub App JWT with the configured private key.');
+        }
+
+        return $signatureInput.'.'.$this->base64UrlEncode($signature);
+    }
+
+    private function base64UrlEncode(string $value): string
+    {
+        return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
+    }
+}
