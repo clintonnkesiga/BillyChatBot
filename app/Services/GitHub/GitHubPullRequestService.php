@@ -28,6 +28,25 @@ class GitHubPullRequestService
     }
 
     /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function listOpenPullRequests(string $repository, int $limit = 5, ?string $baseBranch = null): array
+    {
+        $pullRequests = $this->repositoryClient($repository)
+            ->get("/repos/{$repository}/pulls", [
+                'state' => 'open',
+                'sort' => 'updated',
+                'direction' => 'desc',
+                'per_page' => min(max($limit, 1), 20),
+                'base' => $baseBranch,
+            ])
+            ->throw()
+            ->json();
+
+        return is_array($pullRequests) ? $pullRequests : [];
+    }
+
+    /**
      * @return array{mode:string,app_id:?string}
      */
     public function authMode(): array
@@ -144,6 +163,22 @@ class GitHubPullRequestService
             ->put("/repos/{$repository}/pulls/{$pullRequestNumber}/merge", [
                 'merge_method' => $method,
             ])
+            ->throw()
+            ->json();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function createPullRequest(string $repository, string $title, string $headBranch, string $baseBranch, string $body = ''): array
+    {
+        return $this->repositoryClient($repository)
+            ->post("/repos/{$repository}/pulls", array_filter([
+                'title' => $title,
+                'head' => $headBranch,
+                'base' => $baseBranch,
+                'body' => $body !== '' ? $body : null,
+            ], static fn (mixed $value): bool => $value !== null))
             ->throw()
             ->json();
     }

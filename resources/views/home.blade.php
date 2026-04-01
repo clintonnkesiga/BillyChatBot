@@ -63,12 +63,7 @@
         <section class="grid">
             <article class="card">
                 <h2>Commands</h2>
-                <pre>use owner/repo
-show #42
-comment #42 Please add tests
-review #42 approve Looks good
-review #42 request-changes Check null handling
-merge #42 squash</pre>
+                <pre>{{ implode("\n", $commandReference) }}</pre>
             </article>
 
             <article class="card">

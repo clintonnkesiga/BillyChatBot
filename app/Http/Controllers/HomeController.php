@@ -19,6 +19,7 @@ class HomeController extends Controller
             'repositoryCount' => $hasRepositoryTable ? RepositoryConnection::query()->count() : 0,
             'commandCount' => $hasCommandLogTable ? CommandLog::query()->count() : 0,
             'recentCommands' => $hasCommandLogTable ? CommandLog::query()->latest()->limit(8)->get() : new Collection(),
+            'commandReference' => config('billy.command_reference', []),
         ]);
     }
 }
