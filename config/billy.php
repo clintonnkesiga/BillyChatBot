@@ -8,14 +8,11 @@ return [
         'check prs',
         'check prs main',
         'check prs owner/repo',
-<<<<<<< feature/chat-setup
         'checks #01',
         'check conflicts #01',
         'resolve conflicts #01',
-=======
         'check conflicts #42',
         'resolve conflicts #42',
->>>>>>> develop
         'open pr main from develop Promote develop to main',
         'show #01',
         'show owner/repo#01',
