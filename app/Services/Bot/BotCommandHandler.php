@@ -5,6 +5,7 @@ namespace App\Services\Bot;
 use App\Models\ChatSession;
 use App\Models\CommandLog;
 use App\Models\RepositoryConnection;
+use App\Services\Deployment\ProductionDeploymentService;
 use App\Services\GitHub\GitHubPullRequestService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
@@ -15,6 +16,7 @@ class BotCommandHandler
     public function __construct(
         private readonly ChatCommandParser $parser,
         private readonly GitHubPullRequestService $gitHub,
+        private readonly ProductionDeploymentService $deployment,
     ) {
     }
 
@@ -60,10 +62,20 @@ class BotCommandHandler
     {
         return match ($command->action) {
             'help' => [$this->helpText($session), null, null, []],
+            'deploy_production' => $this->deployProduction($session),
             'use_repository' => $this->useRepository($session, (string) $command->arguments['repository']),
+            'create_pull_request' => $this->createPullRequest(
+                $session,
+                $command->arguments['repository'],
+                (string) $command->arguments['base_branch'],
+                (string) $command->arguments['head_branch'],
+                (string) $command->arguments['title'],
+                (string) $command->arguments['body'],
+            ),
             'list_pull_requests' => $this->listPullRequests(
                 $session,
                 $command->arguments['repository'],
+                $command->arguments['base_branch'] ?? null,
             ),
             'show_pull_request' => $this->showPullRequest(
                 $session,
@@ -123,24 +135,51 @@ class BotCommandHandler
     }
 
     /**
+     * @return array{0:string,1:null,2:null,3:array<string, mixed>}
+     */
+    private function deployProduction(ChatSession $session): array
+    {
+        $this->ensureDeploymentAuthorized($session);
+
+        $result = $this->deployment->run();
+        $output = $result['output'] !== '' ? $result['output'] : $result['error_output'];
+        $summary = Str::limit($output, 1200);
+
+        if ($result['exit_code'] !== 0) {
+            throw new RuntimeException("Production deploy failed.\n".$summary);
+        }
+
+        return [
+            "Production deploy finished successfully.\n".$summary,
+            null,
+            null,
+            $result,
+        ];
+    }
+
+    /**
      * @return array{0:string,1:RepositoryConnection,2:null,3:array<string, mixed>}
      */
-    private function listPullRequests(ChatSession $session, ?string $repository): array
+    private function listPullRequests(ChatSession $session, ?string $repository, ?string $baseBranch = null): array
     {
         $repositoryModel = $this->resolveRepository($session, $repository);
-        $pullRequests = $this->gitHub->listOpenPullRequests($repositoryModel->full_name);
+        $pullRequests = $this->gitHub->listOpenPullRequests($repositoryModel->full_name, 5, $baseBranch);
 
         if ($pullRequests === []) {
             return [
-                "No open pull requests in {$repositoryModel->full_name}.",
+                $baseBranch !== null
+                    ? "No open pull requests targeting {$baseBranch} in {$repositoryModel->full_name}."
+                    : "No open pull requests in {$repositoryModel->full_name}.",
                 $repositoryModel,
                 null,
-                ['pull_requests' => []],
+                ['pull_requests' => [], 'base_branch' => $baseBranch],
             ];
         }
 
         $lines = [
-            "Open pull requests in {$repositoryModel->full_name}:",
+            $baseBranch !== null
+                ? "Open pull requests targeting {$baseBranch} in {$repositoryModel->full_name}:"
+                : "Open pull requests in {$repositoryModel->full_name}:",
         ];
 
         foreach (array_slice($pullRequests, 0, 5) as $pullRequest) {
@@ -157,7 +196,36 @@ class BotCommandHandler
             implode("\n", $lines),
             $repositoryModel,
             null,
-            ['pull_requests' => $pullRequests],
+            ['pull_requests' => $pullRequests, 'base_branch' => $baseBranch],
+        ];
+    }
+
+    /**
+     * @return array{0:string,1:RepositoryConnection,2:int,3:array<string, mixed>}
+     */
+    private function createPullRequest(ChatSession $session, ?string $repository, string $baseBranch, string $headBranch, string $title, string $body): array
+    {
+        $repositoryModel = $this->resolveRepository($session, $repository);
+        $pullRequest = $this->gitHub->createPullRequest(
+            $repositoryModel->full_name,
+            $title,
+            $headBranch,
+            $baseBranch,
+            $body,
+        );
+
+        return [
+            sprintf(
+                'Opened PR %s#%d from %s into %s: %s',
+                $repositoryModel->full_name,
+                (int) ($pullRequest['number'] ?? 0),
+                $headBranch,
+                $baseBranch,
+                (string) ($pullRequest['html_url'] ?? ''),
+            ),
+            $repositoryModel,
+            (int) ($pullRequest['number'] ?? 0),
+            $pullRequest,
         ];
     }
 
@@ -292,6 +360,21 @@ class BotCommandHandler
 
         if ($allowList !== [] && ! in_array($repository, $allowList, true)) {
             throw new RuntimeException("Repository [{$repository}] is not in the allowed list.");
+        }
+    }
+
+    private function ensureDeploymentAuthorized(ChatSession $session): void
+    {
+        $allowedChats = config('billy.deploy.allowed_chats', []);
+
+        if (! is_array($allowedChats) || $allowedChats === []) {
+            throw new RuntimeException('Production deploy is not enabled for any chat.');
+        }
+
+        $chatKey = $session->channel.':'.$session->external_chat_id;
+
+        if (! in_array($chatKey, $allowedChats, true)) {
+            throw new RuntimeException('This chat is not authorized to run production deploys.');
         }
     }
 

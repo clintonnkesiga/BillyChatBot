@@ -40,6 +40,37 @@ class ChatCommandParserTest extends TestCase
     }
 
     #[Test]
+    public function it_parses_check_prs_by_base_branch_commands(): void
+    {
+        $command = app(ChatCommandParser::class)->parse('check prs main');
+
+        $this->assertSame('list_pull_requests', $command->action);
+        $this->assertNull($command->arguments['repository']);
+        $this->assertSame('main', $command->arguments['base_branch']);
+    }
+
+    #[Test]
+    public function it_parses_deploy_production_commands(): void
+    {
+        $command = app(ChatCommandParser::class)->parse('deploy production');
+
+        $this->assertSame('deploy_production', $command->action);
+        $this->assertSame([], $command->arguments);
+    }
+
+    #[Test]
+    public function it_parses_create_pull_request_commands(): void
+    {
+        $command = app(ChatCommandParser::class)->parse('open pr main from develop Promote develop to main');
+
+        $this->assertSame('create_pull_request', $command->action);
+        $this->assertNull($command->arguments['repository']);
+        $this->assertSame('main', $command->arguments['base_branch']);
+        $this->assertSame('develop', $command->arguments['head_branch']);
+        $this->assertSame('Promote develop to main', $command->arguments['title']);
+    }
+
+    #[Test]
     public function it_rejects_unknown_commands(): void
     {
         $this->expectException(InvalidArgumentException::class);

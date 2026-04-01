@@ -18,14 +18,20 @@ class ChatCommandParser
             return new ParsedCommand('help');
         }
 
+        if (preg_match('/^(?:deploy|run deploy)(?:\s+production)?$/i', $normalized) === 1) {
+            return new ParsedCommand('deploy_production');
+        }
+
+        if (preg_match('/^(?:create pr|open pr)\s+(.+)$/i', $normalized, $matches) === 1) {
+            return new ParsedCommand('create_pull_request', $this->parseCreatePullRequestArguments($matches[1]));
+        }
+
         if (preg_match('/^(?:use|repo)\s+([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)$/i', $normalized, $matches) === 1) {
             return new ParsedCommand('use_repository', ['repository' => strtolower($matches[1])]);
         }
 
-        if (preg_match('/^(?:prs|list prs|check prs)(?:\s+([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+))?$/i', $normalized, $matches) === 1) {
-            return new ParsedCommand('list_pull_requests', [
-                'repository' => isset($matches[1]) && $matches[1] !== '' ? strtolower($matches[1]) : null,
-            ]);
+        if (preg_match('/^(?:prs|list prs|check prs)(?:\s+(.+))?$/i', $normalized, $matches) === 1) {
+            return new ParsedCommand('list_pull_requests', $this->parseListPullRequestsArguments($matches[1] ?? ''));
         }
 
         if (preg_match('/^(?:pr|show|open)\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)$/i', $normalized, $matches) === 1) {
@@ -69,6 +75,85 @@ class ChatCommandParser
         return [
             'repository' => isset($matches['repository']) && $matches['repository'] !== '' ? strtolower($matches['repository']) : null,
             'pull_request_number' => (int) $matches['number'],
+        ];
+    }
+
+    /**
+     * @return array{repository:?string,base_branch:?string}
+     */
+    private function parseListPullRequestsArguments(string $arguments): array
+    {
+        $arguments = trim($arguments);
+
+        if ($arguments === '') {
+            return [
+                'repository' => null,
+                'base_branch' => null,
+            ];
+        }
+
+        $parts = preg_split('/\s+/', $arguments) ?: [];
+
+        if (count($parts) > 2) {
+            throw new InvalidArgumentException('Use "check prs", "check prs main", or "check prs owner/repo main".');
+        }
+
+        $repository = null;
+        $baseBranch = null;
+
+        foreach ($parts as $part) {
+            if (str_contains($part, '/') && preg_match('/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/', $part) === 1) {
+                $repository = strtolower($part);
+                continue;
+            }
+
+            $baseBranch = $part;
+        }
+
+        return [
+            'repository' => $repository,
+            'base_branch' => $baseBranch,
+        ];
+    }
+
+    /**
+     * @return array{repository:?string,base_branch:string,head_branch:string,title:string,body:string}
+     */
+    private function parseCreatePullRequestArguments(string $arguments): array
+    {
+        $arguments = trim($arguments);
+        $parts = preg_split('/\s+/', $arguments, 2) ?: [];
+
+        if ($parts === [] || $parts[0] === '') {
+            throw new InvalidArgumentException('Use "open pr main from develop Release develop to main".');
+        }
+
+        $repository = null;
+        $remainder = $arguments;
+
+        if (preg_match('/^(?<repository>[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\s+(?<rest>.+)$/', $arguments, $matches) === 1) {
+            $repository = strtolower($matches['repository']);
+            $remainder = $matches['rest'];
+        }
+
+        if (preg_match('/^(?<base>\S+)\s+from\s+(?<head>\S+)(?:\s+(?<title>.+))?$/i', $remainder, $matches) !== 1) {
+            throw new InvalidArgumentException('Use "open pr main from develop Release develop to main".');
+        }
+
+        $baseBranch = $matches['base'];
+        $headBranch = $matches['head'];
+        $title = trim($matches['title'] ?? '');
+
+        if ($title === '') {
+            $title = sprintf('Promote %s into %s', $headBranch, $baseBranch);
+        }
+
+        return [
+            'repository' => $repository,
+            'base_branch' => $baseBranch,
+            'head_branch' => $headBranch,
+            'title' => $title,
+            'body' => '',
         ];
     }
 }
