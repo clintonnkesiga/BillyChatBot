@@ -116,4 +116,61 @@ class BotWebhookTest extends TestCase
             'status' => 'success',
         ]);
     }
+
+    #[Test]
+    public function telegram_webhook_can_list_open_pull_requests(): void
+    {
+        config()->set('services.github.token', 'github-token');
+        config()->set('services.github.app_id', '');
+        config()->set('services.github.app.private_key', '');
+        config()->set('services.github.allowed_repositories', '');
+        config()->set('services.telegram.bot_token', 'telegram-token');
+        config()->set('services.telegram.webhook_secret', 'shared-secret');
+
+        Http::fake([
+            'https://api.github.com/repos/acme/billing/pulls*' => Http::response([
+                [
+                    'number' => 42,
+                    'title' => 'Add PR bot workflow',
+                    'html_url' => 'https://github.com/acme/billing/pull/42',
+                    'user' => ['login' => 'octocat'],
+                ],
+                [
+                    'number' => 41,
+                    'title' => 'Fix webhook handling',
+                    'html_url' => 'https://github.com/acme/billing/pull/41',
+                    'user' => ['login' => 'hubot'],
+                ],
+            ], 200),
+            'https://api.telegram.org/*' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'use acme/billing',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ])->assertOk();
+
+        $response = $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'check prs',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ]);
+
+        $response->assertOk();
+
+        $this->assertDatabaseHas('command_logs', [
+            'channel' => 'telegram',
+            'action' => 'list_pull_requests',
+            'status' => 'success',
+        ]);
+    }
 }

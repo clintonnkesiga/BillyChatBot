@@ -7,6 +7,9 @@ Billy is a Laravel-based chat bot backend for GitHub pull request operations. It
 ```text
 help
 use owner/repo
+prs
+check prs
+check prs owner/repo
 show #42
 show owner/repo#42
 comment #42 Please add a regression test
@@ -157,6 +160,14 @@ The command verifies:
 - The app credentials are valid.
 - The app is installed on each target repository.
 - Billy can access repository metadata with the installation token.
+
+## Updating commands
+
+Billy's visible command list lives in:
+
+[`config/billy.php`](/Volumes/TechNinjaUg/Projects/Bill/config/billy.php)
+
+Update `command_reference` there when you want to change the help output shown in Telegram and on the homepage.
 
 ## Notes
 
