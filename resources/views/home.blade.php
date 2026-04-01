@@ -1,7 +1,7 @@
 @extends('layouts.dashboard')
 
 @section('page_kicker', 'Dashboard')
-@section('page_title', 'Review pull requests Chat Bot.')
+@section('page_title', 'Manage Pull Requests Chat Bot')
 @section('page_subtitle', 'This dashboard tracks Billy activity across GitHub, Telegram, and WhatsApp while keeping release commands and deployment automation in one place.')
 
 @section('content')

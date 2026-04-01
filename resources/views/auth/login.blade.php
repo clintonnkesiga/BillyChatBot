@@ -50,7 +50,7 @@
         <section class="panel">
             <section class="intro">
                 <span class="eyebrow">Billy Control Room</span>
-                <h1>Review pull requests by chatting with a bot.</h1>
+                <h2>Manage Pull Requests Chat Bot.</h2>
                 <p>Sign in to access the Billy dashboard, check deployment status, and manage the command flow that powers Telegram and WhatsApp release operations.</p>
                 <div class="commands">deploy production
 check prs main
