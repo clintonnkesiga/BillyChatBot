@@ -196,6 +196,27 @@ Then run:
 php artisan db:seed --class=AdminUserSeeder
 ```
 
+## Integration settings UI
+
+After signing in, open:
+
+```text
+/settings
+```
+
+There you can manage and store:
+
+- `GITHUB_APP_ID`
+- `GITHUB_APP_PRIVATE_KEY`
+- `GITHUB_ALLOWED_REPOSITORIES`
+- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_WEBHOOK_SECRET`
+- `WHATSAPP_TOKEN`
+- `WHATSAPP_PHONE_NUMBER_ID`
+- `WHATSAPP_VERIFY_TOKEN`
+
+Billy stores these in the database and loads them dynamically at runtime. Sensitive secret fields are encrypted before storage.
+
 ## Production deploy command
 
 Billy can trigger a production deploy from chat with:
