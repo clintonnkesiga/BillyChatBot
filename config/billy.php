@@ -3,6 +3,8 @@
 return [
     'command_reference' => [
         'deploy production',
+        'confirm deploy',
+        'cancel deploy',
         'use owner/repo',
         'prs',
         'check prs',
@@ -10,6 +12,8 @@ return [
         'check prs owner/repo',
         'checks #01',
         'approve and merge #01',
+        'assign #01 alice,bob',
+        'label #01 release,urgent',
         'check conflicts #01',
         'resolve conflicts #01',
         'open pr main from develop Promote develop to main',

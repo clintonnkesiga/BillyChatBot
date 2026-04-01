@@ -71,6 +71,32 @@ class ChatCommandParserTest extends TestCase
     }
 
     #[Test]
+    public function it_parses_assign_reviewer_commands(): void
+    {
+        $command = app(ChatCommandParser::class)->parse('assign Acme/Billing#42 alice,bob');
+
+        $this->assertSame('assign_reviewers', $command->action);
+        $this->assertSame(['alice', 'bob'], $command->arguments['reviewers']);
+    }
+
+    #[Test]
+    public function it_parses_label_commands(): void
+    {
+        $command = app(ChatCommandParser::class)->parse('label Acme/Billing#42 release,urgent');
+
+        $this->assertSame('label_pull_request', $command->action);
+        $this->assertSame(['release', 'urgent'], $command->arguments['labels']);
+    }
+
+    #[Test]
+    public function it_parses_confirm_deploy_commands(): void
+    {
+        $command = app(ChatCommandParser::class)->parse('confirm deploy');
+
+        $this->assertSame('confirm_deploy_production', $command->action);
+    }
+
+    #[Test]
     public function it_parses_check_conflicts_commands(): void
     {
         $command = app(ChatCommandParser::class)->parse('check conflicts Acme/Billing#42');

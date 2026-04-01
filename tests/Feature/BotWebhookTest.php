@@ -565,7 +565,101 @@ class BotWebhookTest extends TestCase
     }
 
     #[Test]
-    public function telegram_webhook_can_trigger_a_production_deploy_for_authorized_chats(): void
+    public function telegram_webhook_can_assign_reviewers(): void
+    {
+        config()->set('services.github.token', 'github-token');
+        config()->set('services.github.app_id', '');
+        config()->set('services.github.app.private_key', '');
+        config()->set('services.github.allowed_repositories', '');
+        config()->set('services.telegram.bot_token', 'telegram-token');
+        config()->set('services.telegram.webhook_secret', 'shared-secret');
+
+        Http::fake([
+            'https://api.github.com/repos/acme/billing/pulls/42/requested_reviewers' => Http::response([
+                'requested_reviewers' => [
+                    ['login' => 'alice'],
+                    ['login' => 'bob'],
+                ],
+            ], 201),
+            'https://api.telegram.org/*' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'use acme/billing',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ])->assertOk();
+
+        $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'assign #42 alice,bob',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('command_logs', [
+            'channel' => 'telegram',
+            'action' => 'assign_reviewers',
+            'pull_request_number' => 42,
+            'status' => 'success',
+        ]);
+    }
+
+    #[Test]
+    public function telegram_webhook_can_apply_labels(): void
+    {
+        config()->set('services.github.token', 'github-token');
+        config()->set('services.github.app_id', '');
+        config()->set('services.github.app.private_key', '');
+        config()->set('services.github.allowed_repositories', '');
+        config()->set('services.telegram.bot_token', 'telegram-token');
+        config()->set('services.telegram.webhook_secret', 'shared-secret');
+
+        Http::fake([
+            'https://api.github.com/repos/acme/billing/issues/42/labels' => Http::response([
+                ['name' => 'release'],
+                ['name' => 'urgent'],
+            ], 200),
+            'https://api.telegram.org/*' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'use acme/billing',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ])->assertOk();
+
+        $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'label #42 release,urgent',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('command_logs', [
+            'channel' => 'telegram',
+            'action' => 'label_pull_request',
+            'pull_request_number' => 42,
+            'status' => 'success',
+        ]);
+    }
+
+    #[Test]
+    public function telegram_webhook_requires_deploy_confirmation_for_authorized_chats(): void
     {
         config()->set('services.github.app_id', '');
         config()->set('services.github.app.private_key', '');
@@ -602,6 +696,24 @@ class BotWebhookTest extends TestCase
         $this->assertDatabaseHas('command_logs', [
             'channel' => 'telegram',
             'action' => 'deploy_production',
+            'status' => 'success',
+        ]);
+
+        $confirmResponse = $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'confirm deploy',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ]);
+
+        $confirmResponse->assertOk();
+
+        $this->assertDatabaseHas('command_logs', [
+            'channel' => 'telegram',
+            'action' => 'confirm_deploy_production',
             'status' => 'success',
         ]);
     }
@@ -677,5 +789,54 @@ class BotWebhookTest extends TestCase
             'action' => 'failed',
             'status' => 'failed',
         ]);
+    }
+
+    #[Test]
+    public function telegram_webhook_notifies_chats_when_deploy_confirmation_fails(): void
+    {
+        config()->set('services.github.app_id', '');
+        config()->set('services.github.app.private_key', '');
+        config()->set('services.github.allowed_repositories', '');
+        config()->set('services.telegram.bot_token', 'telegram-token');
+        config()->set('services.telegram.webhook_secret', 'shared-secret');
+        config()->set('billy.deploy.allowed_chats', ['telegram:1001']);
+
+        $this->mock(ProductionDeploymentService::class, function ($mock): void {
+            $mock->shouldReceive('run')->once()->andReturn([
+                'command' => '/var/www/billy/scripts/deploy-production.sh',
+                'exit_code' => 1,
+                'output' => '',
+                'error_output' => 'deploy script failed',
+            ]);
+        });
+
+        Http::fake([
+            'https://api.telegram.org/*' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'deploy production',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ])->assertOk();
+
+        $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'confirm deploy',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ])->assertOk();
+
+        Http::assertSent(function ($request): bool {
+            return str_contains($request->url(), 'api.telegram.org/bottelegram-token/sendMessage')
+                && str_contains((string) ($request['text'] ?? ''), 'Billy deployment failed.');
+        });
     }
 }

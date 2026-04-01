@@ -5,6 +5,7 @@ namespace App\Services\Bot;
 use App\Models\ChatSession;
 use App\Models\CommandLog;
 use App\Models\RepositoryConnection;
+use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use App\Services\Deployment\ProductionDeploymentService;
 use App\Services\GitHub\GitHubPullRequestService;
 use Illuminate\Support\Carbon;
@@ -17,6 +18,8 @@ class BotCommandHandler
         private readonly ChatCommandParser $parser,
         private readonly GitHubPullRequestService $gitHub,
         private readonly ProductionDeploymentService $deployment,
+        private readonly BillyNotificationService $notifications,
+        private readonly CacheRepository $cache,
     ) {
     }
 
@@ -63,6 +66,8 @@ class BotCommandHandler
         return match ($command->action) {
             'help' => [$this->helpText($session), null, null, []],
             'deploy_production' => $this->deployProduction($session),
+            'confirm_deploy_production' => $this->confirmDeployProduction($session),
+            'cancel_deploy_production' => $this->cancelDeployProduction($session),
             'use_repository' => $this->useRepository($session, (string) $command->arguments['repository']),
             'create_pull_request' => $this->createPullRequest(
                 $session,
@@ -87,6 +92,18 @@ class BotCommandHandler
                 $command->arguments['repository'],
                 (int) $command->arguments['pull_request_number'],
                 (string) $command->arguments['method'],
+            ),
+            'assign_reviewers' => $this->assignReviewers(
+                $session,
+                $command->arguments['repository'],
+                (int) $command->arguments['pull_request_number'],
+                $command->arguments['reviewers'],
+            ),
+            'label_pull_request' => $this->labelPullRequest(
+                $session,
+                $command->arguments['repository'],
+                (int) $command->arguments['pull_request_number'],
+                $command->arguments['labels'],
             ),
             'check_pull_request_conflicts' => $this->checkPullRequestConflicts(
                 $session,
@@ -162,11 +179,37 @@ class BotCommandHandler
     {
         $this->ensureDeploymentAuthorized($session);
 
+        $cacheKey = $this->deployConfirmationCacheKey($session);
+        $this->cache->put($cacheKey, now()->addMinutes(5)->toIso8601String(), now()->addMinutes(5));
+
+        return [
+            'Deploy confirmation required. Send "confirm deploy" within 5 minutes to continue, or "cancel deploy" to abort.',
+            null,
+            null,
+            ['confirmation_required' => true],
+        ];
+    }
+
+    /**
+     * @return array{0:string,1:null,2:null,3:array<string, mixed>}
+     */
+    private function confirmDeployProduction(ChatSession $session): array
+    {
+        $this->ensureDeploymentAuthorized($session);
+        $cacheKey = $this->deployConfirmationCacheKey($session);
+
+        if (! $this->cache->has($cacheKey)) {
+            throw new RuntimeException('No pending deploy confirmation found. Send "deploy production" first.');
+        }
+
+        $this->cache->forget($cacheKey);
+
         $result = $this->deployment->run();
         $output = $result['output'] !== '' ? $result['output'] : $result['error_output'];
         $summary = Str::limit($output, 1200);
 
         if ($result['exit_code'] !== 0) {
+            $this->notifications->notifyAll("Billy deployment failed.\n".$summary);
             throw new RuntimeException("Production deploy failed.\n".$summary);
         }
 
@@ -175,6 +218,21 @@ class BotCommandHandler
             null,
             null,
             $result,
+        ];
+    }
+
+    /**
+     * @return array{0:string,1:null,2:null,3:array<string, mixed>}
+     */
+    private function cancelDeployProduction(ChatSession $session): array
+    {
+        $this->cache->forget($this->deployConfirmationCacheKey($session));
+
+        return [
+            'Pending deploy confirmation cleared.',
+            null,
+            null,
+            ['cancelled' => true],
         ];
     }
 
@@ -337,6 +395,50 @@ class BotCommandHandler
                 'review' => $reviewPayload,
                 'merge' => $mergePayload,
             ],
+        ];
+    }
+
+    /**
+     * @param  array<int, string>  $reviewers
+     * @return array{0:string,1:RepositoryConnection,2:int,3:array<string, mixed>}
+     */
+    private function assignReviewers(ChatSession $session, ?string $repository, int $pullRequestNumber, array $reviewers): array
+    {
+        $repositoryModel = $this->resolveRepository($session, $repository);
+        $payload = $this->gitHub->requestReviewers($repositoryModel->full_name, $pullRequestNumber, $reviewers);
+
+        return [
+            sprintf(
+                'Requested reviewers for %s#%d: %s',
+                $repositoryModel->full_name,
+                $pullRequestNumber,
+                implode(', ', $reviewers),
+            ),
+            $repositoryModel,
+            $pullRequestNumber,
+            $payload,
+        ];
+    }
+
+    /**
+     * @param  array<int, string>  $labels
+     * @return array{0:string,1:RepositoryConnection,2:int,3:array<string, mixed>}
+     */
+    private function labelPullRequest(ChatSession $session, ?string $repository, int $pullRequestNumber, array $labels): array
+    {
+        $repositoryModel = $this->resolveRepository($session, $repository);
+        $payload = $this->gitHub->addLabels($repositoryModel->full_name, $pullRequestNumber, $labels);
+
+        return [
+            sprintf(
+                'Applied labels to %s#%d: %s',
+                $repositoryModel->full_name,
+                $pullRequestNumber,
+                implode(', ', $labels),
+            ),
+            $repositoryModel,
+            $pullRequestNumber,
+            ['labels' => $payload],
         ];
     }
 
@@ -552,6 +654,11 @@ class BotCommandHandler
             "Default repo: {$default}",
             ...$commands,
         ]));
+    }
+
+    private function deployConfirmationCacheKey(ChatSession $session): string
+    {
+        return 'billy.deploy.confirmation.'.$session->channel.'.'.$session->external_chat_id;
     }
 
     /**

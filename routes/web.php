@@ -2,10 +2,12 @@
 
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\BotWebhookController;
+use App\Http\Controllers\GitHubWebhookController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\SettingsController;
 use Illuminate\Support\Facades\Route;
 
+Route::post('/webhooks/github', GitHubWebhookController::class);
 Route::post('/webhooks/telegram', [BotWebhookController::class, 'telegram']);
 Route::get('/webhooks/whatsapp', [BotWebhookController::class, 'whatsappVerify']);
 Route::post('/webhooks/whatsapp', [BotWebhookController::class, 'whatsapp']);
