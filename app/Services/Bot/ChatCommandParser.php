@@ -38,6 +38,13 @@ class ChatCommandParser
             return new ParsedCommand('check_pull_request_checks', $this->parsePullRequestReference($matches[1]));
         }
 
+        if (preg_match('/^(?:approve and merge|merge after approve)\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)(?:\s+(merge|squash|rebase))?$/i', $normalized, $matches) === 1) {
+            return new ParsedCommand('approve_and_merge_pull_request', [
+                ...$this->parsePullRequestReference($matches[1]),
+                'method' => strtolower($matches[2] ?: 'squash'),
+            ]);
+        }
+
         if (preg_match('/^(?:conflicts|check conflicts)\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)$/i', $normalized, $matches) === 1) {
             return new ParsedCommand('check_pull_request_conflicts', $this->parsePullRequestReference($matches[1]));
         }
