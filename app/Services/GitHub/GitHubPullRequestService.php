@@ -5,6 +5,7 @@ namespace App\Services\GitHub;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -126,6 +127,23 @@ class GitHubPullRequestService
     /**
      * @return array<string, mixed>
      */
+    public function getPullRequestConflictStatus(string $repository, int $pullRequestNumber): array
+    {
+        $pullRequest = $this->getPullRequest($repository, $pullRequestNumber);
+        $mergeableState = (string) ($pullRequest['mergeable_state'] ?? 'unknown');
+        $mergeable = Arr::get($pullRequest, 'mergeable');
+
+        return [
+            'pull_request' => $pullRequest,
+            'has_conflicts' => $mergeableState === 'dirty',
+            'mergeable' => $mergeable,
+            'mergeable_state' => $mergeableState,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
     public function submitReview(string $repository, int $pullRequestNumber, string $event, string $body = ''): array
     {
         return $this->repositoryClient($repository)
@@ -181,6 +199,33 @@ class GitHubPullRequestService
             ], static fn (mixed $value): bool => $value !== null))
             ->throw()
             ->json();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function updatePullRequestBranch(string $repository, int $pullRequestNumber): array
+    {
+        try {
+            $response = $this->repositoryClient($repository)
+                ->put("/repos/{$repository}/pulls/{$pullRequestNumber}/update-branch", [])
+                ->throw();
+        } catch (RequestException $exception) {
+            $status = $exception->response?->status();
+            $message = (string) data_get($exception->response?->json(), 'message', $exception->getMessage());
+
+            if ($status === 422) {
+                throw new RuntimeException("Billy could not auto-resolve {$repository}#{$pullRequestNumber}. GitHub reported: {$message}");
+            }
+
+            throw $exception;
+        }
+
+        $payload = $response->json();
+
+        return is_array($payload)
+            ? $payload
+            : ['message' => (string) $response->body()];
     }
 
     private function repositoryClient(string $repository): PendingRequest
