@@ -34,6 +34,10 @@ class ChatCommandParser
             return new ParsedCommand('list_pull_requests', $this->parseListPullRequestsArguments($matches[1] ?? ''));
         }
 
+        if (preg_match('/^(?:checks|check checks)\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)$/i', $normalized, $matches) === 1) {
+            return new ParsedCommand('check_pull_request_checks', $this->parsePullRequestReference($matches[1]));
+        }
+
         if (preg_match('/^(?:conflicts|check conflicts)\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)$/i', $normalized, $matches) === 1) {
             return new ParsedCommand('check_pull_request_conflicts', $this->parsePullRequestReference($matches[1]));
         }

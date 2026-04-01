@@ -329,6 +329,65 @@ class BotWebhookTest extends TestCase
     }
 
     #[Test]
+    public function telegram_webhook_can_check_pull_request_status_checks(): void
+    {
+        config()->set('services.github.token', 'github-token');
+        config()->set('services.github.app_id', '');
+        config()->set('services.github.app.private_key', '');
+        config()->set('services.github.allowed_repositories', '');
+        config()->set('services.telegram.bot_token', 'telegram-token');
+        config()->set('services.telegram.webhook_secret', 'shared-secret');
+
+        Http::fake([
+            'https://api.github.com/repos/acme/billing/pulls/42' => Http::response([
+                'number' => 42,
+                'title' => 'Promote develop to main',
+                'mergeable_state' => 'clean',
+                'head' => ['ref' => 'develop', 'sha' => 'abc123'],
+                'base' => ['ref' => 'main'],
+            ], 200),
+            'https://api.github.com/repos/acme/billing/commits/abc123/status' => Http::response([
+                'state' => 'pending',
+                'total_count' => 2,
+                'statuses' => [
+                    ['context' => 'ci/test', 'state' => 'success'],
+                    ['context' => 'ci/lint', 'state' => 'pending'],
+                ],
+            ], 200),
+            'https://api.telegram.org/*' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'use acme/billing',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ])->assertOk();
+
+        $response = $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'checks #42',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ]);
+
+        $response->assertOk();
+
+        $this->assertDatabaseHas('command_logs', [
+            'channel' => 'telegram',
+            'action' => 'check_pull_request_checks',
+            'pull_request_number' => 42,
+            'status' => 'success',
+        ]);
+    }
+
+    #[Test]
     public function telegram_webhook_can_request_pull_request_branch_update_to_resolve_conflicts(): void
     {
         config()->set('services.github.token', 'github-token');
@@ -419,6 +478,79 @@ class BotWebhookTest extends TestCase
             'channel' => 'telegram',
             'action' => 'deploy_production',
             'status' => 'success',
+        ]);
+    }
+
+    #[Test]
+    public function telegram_webhook_reports_merge_blockers_when_pull_request_cannot_merge(): void
+    {
+        config()->set('services.github.token', 'github-token');
+        config()->set('services.github.app_id', '');
+        config()->set('services.github.app.private_key', '');
+        config()->set('services.github.allowed_repositories', '');
+        config()->set('services.telegram.bot_token', 'telegram-token');
+        config()->set('services.telegram.webhook_secret', 'shared-secret');
+
+        Http::fake([
+            'https://api.github.com/repos/acme/billing/pulls/42/merge' => Http::response([
+                'message' => 'Pull Request is not mergeable',
+            ], 405),
+            'https://api.github.com/repos/acme/billing/pulls/42' => Http::response([
+                'number' => 42,
+                'title' => 'Promote develop to main',
+                'mergeable_state' => 'dirty',
+                'draft' => false,
+                'head' => ['ref' => 'develop', 'sha' => 'abc123'],
+                'base' => ['ref' => 'main'],
+            ], 200),
+            'https://api.github.com/repos/acme/billing/commits/abc123/status' => Http::response([
+                'state' => 'failure',
+                'total_count' => 1,
+                'statuses' => [
+                    ['context' => 'ci/test', 'state' => 'failure'],
+                ],
+            ], 200),
+            'https://api.telegram.org/*' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'use acme/billing',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ])->assertOk();
+
+        $response = $this->postJson('/webhooks/telegram', [
+            'message' => [
+                'text' => 'merge #42 squash',
+                'chat' => ['id' => '1001'],
+                'from' => ['id' => '5001', 'first_name' => 'Nate'],
+            ],
+        ], [
+            'X-Telegram-Bot-Api-Secret-Token' => 'shared-secret',
+        ]);
+
+        $response->assertOk();
+
+        Http::assertSent(function ($request): bool {
+            if (! str_contains($request->url(), 'api.telegram.org/bottelegram-token/sendMessage')) {
+                return false;
+            }
+
+            $text = (string) ($request['text'] ?? '');
+
+            return str_contains($text, 'Billy could not merge acme/billing#42')
+                && str_contains($text, 'unresolved merge conflicts')
+                && str_contains($text, 'status checks are failing');
+        });
+
+        $this->assertDatabaseHas('command_logs', [
+            'channel' => 'telegram',
+            'action' => 'failed',
+            'status' => 'failed',
         ]);
     }
 }

@@ -77,6 +77,14 @@ class BotCommandHandler
                 $command->arguments['repository'],
                 $command->arguments['base_branch'] ?? null,
             ),
+<<<<<<< feature/chat-setup
+            'check_pull_request_checks' => $this->checkPullRequestChecks(
+                $session,
+                $command->arguments['repository'],
+                (int) $command->arguments['pull_request_number'],
+            ),
+=======
+>>>>>>> develop
             'check_pull_request_conflicts' => $this->checkPullRequestConflicts(
                 $session,
                 $command->arguments['repository'],
@@ -242,6 +250,51 @@ class BotCommandHandler
     /**
      * @return array{0:string,1:RepositoryConnection,2:int,3:array<string, mixed>}
      */
+<<<<<<< feature/chat-setup
+    private function checkPullRequestChecks(ChatSession $session, ?string $repository, int $pullRequestNumber): array
+    {
+        $repositoryModel = $this->resolveRepository($session, $repository);
+        $summary = $this->gitHub->getPullRequestChecks($repositoryModel->full_name, $pullRequestNumber);
+        $pullRequest = $summary['pull_request'];
+        $checks = $summary['checks'];
+        $statusLines = collect((array) ($checks['statuses'] ?? []))
+            ->take(5)
+            ->map(fn (array $status): string => sprintf(
+                '%s: %s',
+                (string) ($status['context'] ?? 'check'),
+                strtoupper((string) ($status['state'] ?? 'unknown')),
+            ))
+            ->all();
+
+        $replyLines = [
+            sprintf(
+                'Checks for %s#%d: %s',
+                $repositoryModel->full_name,
+                $pullRequestNumber,
+                (string) ($pullRequest['title'] ?? 'Untitled PR'),
+            ),
+            'Overall state: '.Str::upper((string) ($checks['state'] ?? 'unknown')),
+            'Mergeable state: '.Str::upper((string) ($pullRequest['mergeable_state'] ?? 'unknown')),
+            'Branch: '.($pullRequest['head']['ref'] ?? '?').' -> '.($pullRequest['base']['ref'] ?? '?'),
+        ];
+
+        if ($statusLines !== []) {
+            array_push($replyLines, 'Statuses: '.implode(' | ', $statusLines));
+        }
+
+        return [
+            implode("\n", $replyLines),
+            $repositoryModel,
+            $pullRequestNumber,
+            $summary,
+        ];
+    }
+
+    /**
+     * @return array{0:string,1:RepositoryConnection,2:int,3:array<string, mixed>}
+     */
+=======
+>>>>>>> develop
     private function checkPullRequestConflicts(ChatSession $session, ?string $repository, int $pullRequestNumber): array
     {
         $repositoryModel = $this->resolveRepository($session, $repository);
