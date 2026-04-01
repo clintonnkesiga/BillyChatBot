@@ -46,8 +46,18 @@
     <main class="bot-page">
         <section class="hero">
             <p class="eyebrow">WhatsApp + Telegram + GitHub</p>
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;">
+                <div>
             <h1>Review pull requests by chatting with a bot.</h1>
             <p class="lede">This app receives Telegram and WhatsApp messages, translates them into PR actions, and executes them against GitHub with an auditable command log.</p>
+                </div>
+                <form method="POST" action="{{ route('logout') }}">
+                    @csrf
+                    <button type="submit" style="border:1px solid rgba(23,32,51,.12);background:rgba(255,255,255,.8);border-radius:999px;padding:12px 16px;font:inherit;font-weight:700;color:#172033;cursor:pointer;">
+                        Sign out{{ $user ? ' · '.$user->name : '' }}
+                    </button>
+                </form>
+            </div>
             <div class="hero-grid">
                 <article class="card stat-card">
                     <span class="stat-label">Tracked repositories</span>

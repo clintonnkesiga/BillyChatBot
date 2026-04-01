@@ -172,6 +172,30 @@ Billy's visible command list lives in:
 
 Update `command_reference` there when you want to change the help output shown in Telegram and on the homepage.
 
+## Dashboard login
+
+Billy's dashboard at `/` is protected by session login.
+
+Create an admin user in production, then sign in at:
+
+```text
+/login
+```
+
+You can seed the admin user from environment variables:
+
+```text
+ADMIN_USER_NAME="Billy Admin"
+ADMIN_USER_EMAIL=admin@example.com
+ADMIN_USER_PASSWORD=change-this-password
+```
+
+Then run:
+
+```bash
+php artisan db:seed --class=AdminUserSeeder
+```
+
 ## Production deploy command
 
 Billy can trigger a production deploy from chat with:
