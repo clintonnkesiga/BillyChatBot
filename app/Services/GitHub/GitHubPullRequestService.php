@@ -142,6 +142,7 @@ class GitHubPullRequestService
     }
 
     /**
+<<<<<<< feature/chat-setup
      * @return array{pull_request: array<string, mixed>, checks: array<string, mixed>}
      */
     public function getPullRequestChecks(string $repository, int $pullRequestNumber): array
@@ -161,6 +162,8 @@ class GitHubPullRequestService
     }
 
     /**
+=======
+>>>>>>> develop
      * @return array<string, mixed>
      */
     public function submitReview(string $repository, int $pullRequestNumber, string $event, string $body = ''): array

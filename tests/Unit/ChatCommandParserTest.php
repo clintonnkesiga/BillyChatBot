@@ -50,6 +50,7 @@ class ChatCommandParserTest extends TestCase
     }
 
     #[Test]
+<<<<<<< feature/chat-setup
     public function it_parses_checks_commands(): void
     {
         $command = app(ChatCommandParser::class)->parse('checks Acme/Billing#42');
@@ -60,6 +61,8 @@ class ChatCommandParserTest extends TestCase
     }
 
     #[Test]
+=======
+>>>>>>> develop
     public function it_parses_check_conflicts_commands(): void
     {
         $command = app(ChatCommandParser::class)->parse('check conflicts Acme/Billing#42');

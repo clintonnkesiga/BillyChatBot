@@ -77,11 +77,14 @@ class BotCommandHandler
                 $command->arguments['repository'],
                 $command->arguments['base_branch'] ?? null,
             ),
+<<<<<<< feature/chat-setup
             'check_pull_request_checks' => $this->checkPullRequestChecks(
                 $session,
                 $command->arguments['repository'],
                 (int) $command->arguments['pull_request_number'],
             ),
+=======
+>>>>>>> develop
             'check_pull_request_conflicts' => $this->checkPullRequestConflicts(
                 $session,
                 $command->arguments['repository'],
@@ -247,6 +250,7 @@ class BotCommandHandler
     /**
      * @return array{0:string,1:RepositoryConnection,2:int,3:array<string, mixed>}
      */
+<<<<<<< feature/chat-setup
     private function checkPullRequestChecks(ChatSession $session, ?string $repository, int $pullRequestNumber): array
     {
         $repositoryModel = $this->resolveRepository($session, $repository);
@@ -289,6 +293,8 @@ class BotCommandHandler
     /**
      * @return array{0:string,1:RepositoryConnection,2:int,3:array<string, mixed>}
      */
+=======
+>>>>>>> develop
     private function checkPullRequestConflicts(ChatSession $session, ?string $repository, int $pullRequestNumber): array
     {
         $repositoryModel = $this->resolveRepository($session, $repository);
