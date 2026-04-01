@@ -77,6 +77,16 @@ class BotCommandHandler
                 $command->arguments['repository'],
                 $command->arguments['base_branch'] ?? null,
             ),
+            'check_pull_request_conflicts' => $this->checkPullRequestConflicts(
+                $session,
+                $command->arguments['repository'],
+                (int) $command->arguments['pull_request_number'],
+            ),
+            'resolve_pull_request_conflicts' => $this->resolvePullRequestConflicts(
+                $session,
+                $command->arguments['repository'],
+                (int) $command->arguments['pull_request_number'],
+            ),
             'show_pull_request' => $this->showPullRequest(
                 $session,
                 $command->arguments['repository'],
@@ -226,6 +236,59 @@ class BotCommandHandler
             $repositoryModel,
             (int) ($pullRequest['number'] ?? 0),
             $pullRequest,
+        ];
+    }
+
+    /**
+     * @return array{0:string,1:RepositoryConnection,2:int,3:array<string, mixed>}
+     */
+    private function checkPullRequestConflicts(ChatSession $session, ?string $repository, int $pullRequestNumber): array
+    {
+        $repositoryModel = $this->resolveRepository($session, $repository);
+        $status = $this->gitHub->getPullRequestConflictStatus($repositoryModel->full_name, $pullRequestNumber);
+        $pullRequest = $status['pull_request'];
+        $mergeable = $status['mergeable'];
+        $mergeableSummary = match (true) {
+            $mergeable === true => 'yes',
+            $mergeable === false => 'no',
+            default => 'pending',
+        };
+        $conflictSummary = $status['has_conflicts'] ? 'yes' : 'no';
+
+        return [
+            implode("\n", [
+                sprintf(
+                    'Conflict status for %s#%d: %s',
+                    $repositoryModel->full_name,
+                    $pullRequestNumber,
+                    (string) ($pullRequest['title'] ?? 'Untitled PR'),
+                ),
+                'Conflicts: '.$conflictSummary,
+                'Mergeable: '.$mergeableSummary,
+                'Mergeable state: '.Str::upper((string) $status['mergeable_state']),
+                'Branch: '.($pullRequest['head']['ref'] ?? '?').' -> '.($pullRequest['base']['ref'] ?? '?'),
+                'URL: '.($pullRequest['html_url'] ?? ''),
+            ]),
+            $repositoryModel,
+            $pullRequestNumber,
+            $status,
+        ];
+    }
+
+    /**
+     * @return array{0:string,1:RepositoryConnection,2:int,3:array<string, mixed>}
+     */
+    private function resolvePullRequestConflicts(ChatSession $session, ?string $repository, int $pullRequestNumber): array
+    {
+        $repositoryModel = $this->resolveRepository($session, $repository);
+        $payload = $this->gitHub->updatePullRequestBranch($repositoryModel->full_name, $pullRequestNumber);
+        $message = trim((string) ($payload['message'] ?? 'Branch update requested.'));
+
+        return [
+            "Billy requested a branch update for {$repositoryModel->full_name}#{$pullRequestNumber}.\n{$message}",
+            $repositoryModel,
+            $pullRequestNumber,
+            $payload,
         ];
     }
 
