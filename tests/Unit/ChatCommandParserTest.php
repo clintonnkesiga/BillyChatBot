@@ -60,6 +60,17 @@ class ChatCommandParserTest extends TestCase
     }
 
     #[Test]
+    public function it_parses_approve_and_merge_commands(): void
+    {
+        $command = app(ChatCommandParser::class)->parse('approve and merge Acme/Billing#42 rebase');
+
+        $this->assertSame('approve_and_merge_pull_request', $command->action);
+        $this->assertSame('acme/billing', $command->arguments['repository']);
+        $this->assertSame(42, $command->arguments['pull_request_number']);
+        $this->assertSame('rebase', $command->arguments['method']);
+    }
+
+    #[Test]
     public function it_parses_check_conflicts_commands(): void
     {
         $command = app(ChatCommandParser::class)->parse('check conflicts Acme/Billing#42');
