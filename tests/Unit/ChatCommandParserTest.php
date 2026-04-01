@@ -31,6 +31,15 @@ class ChatCommandParserTest extends TestCase
     }
 
     #[Test]
+    public function it_parses_check_prs_commands(): void
+    {
+        $command = app(ChatCommandParser::class)->parse('check prs Acme/Billing');
+
+        $this->assertSame('list_pull_requests', $command->action);
+        $this->assertSame('acme/billing', $command->arguments['repository']);
+    }
+
+    #[Test]
     public function it_rejects_unknown_commands(): void
     {
         $this->expectException(InvalidArgumentException::class);

@@ -61,6 +61,10 @@ class BotCommandHandler
         return match ($command->action) {
             'help' => [$this->helpText($session), null, null, []],
             'use_repository' => $this->useRepository($session, (string) $command->arguments['repository']),
+            'list_pull_requests' => $this->listPullRequests(
+                $session,
+                $command->arguments['repository'],
+            ),
             'show_pull_request' => $this->showPullRequest(
                 $session,
                 $command->arguments['repository'],
@@ -115,6 +119,45 @@ class BotCommandHandler
             $model,
             null,
             ['repository' => $repository],
+        ];
+    }
+
+    /**
+     * @return array{0:string,1:RepositoryConnection,2:null,3:array<string, mixed>}
+     */
+    private function listPullRequests(ChatSession $session, ?string $repository): array
+    {
+        $repositoryModel = $this->resolveRepository($session, $repository);
+        $pullRequests = $this->gitHub->listOpenPullRequests($repositoryModel->full_name);
+
+        if ($pullRequests === []) {
+            return [
+                "No open pull requests in {$repositoryModel->full_name}.",
+                $repositoryModel,
+                null,
+                ['pull_requests' => []],
+            ];
+        }
+
+        $lines = [
+            "Open pull requests in {$repositoryModel->full_name}:",
+        ];
+
+        foreach (array_slice($pullRequests, 0, 5) as $pullRequest) {
+            $lines[] = sprintf(
+                '#%d %s | %s | %s',
+                (int) ($pullRequest['number'] ?? 0),
+                (string) ($pullRequest['title'] ?? 'Untitled PR'),
+                (string) data_get($pullRequest, 'user.login', 'unknown'),
+                (string) ($pullRequest['html_url'] ?? ''),
+            );
+        }
+
+        return [
+            implode("\n", $lines),
+            $repositoryModel,
+            null,
+            ['pull_requests' => $pullRequests],
         ];
     }
 
@@ -255,18 +298,13 @@ class BotCommandHandler
     private function helpText(ChatSession $session): string
     {
         $default = $session->defaultRepository?->full_name ?? 'not set';
+        $commands = config('billy.command_reference', []);
 
-        return implode("\n", [
+        return implode("\n", array_filter([
             'PR bot commands:',
             "Default repo: {$default}",
-            'use owner/repo',
-            'show #42',
-            'show owner/repo#42',
-            'comment #42 Please add a regression test',
-            'review #42 approve Looks good',
-            'review #42 request-changes Please cover the null case',
-            'merge #42 squash',
-        ]);
+            ...$commands,
+        ]));
     }
 
     /**

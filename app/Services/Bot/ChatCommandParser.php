@@ -22,6 +22,12 @@ class ChatCommandParser
             return new ParsedCommand('use_repository', ['repository' => strtolower($matches[1])]);
         }
 
+        if (preg_match('/^(?:prs|list prs|check prs)(?:\s+([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+))?$/i', $normalized, $matches) === 1) {
+            return new ParsedCommand('list_pull_requests', [
+                'repository' => isset($matches[1]) && $matches[1] !== '' ? strtolower($matches[1]) : null,
+            ]);
+        }
+
         if (preg_match('/^(?:pr|show|open)\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)$/i', $normalized, $matches) === 1) {
             return new ParsedCommand('show_pull_request', $this->parsePullRequestReference($matches[1]));
         }
