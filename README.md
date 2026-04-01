@@ -6,10 +6,13 @@ Billy is a Laravel-based chat bot backend for GitHub pull request operations. It
 
 ```text
 help
+deploy production
 use owner/repo
 prs
 check prs
+check prs main
 check prs owner/repo
+open pr main from develop Promote develop to main
 show #42
 show owner/repo#42
 comment #42 Please add a regression test
@@ -168,6 +171,57 @@ Billy's visible command list lives in:
 [`config/billy.php`](/Volumes/TechNinjaUg/Projects/Bill/config/billy.php)
 
 Update `command_reference` there when you want to change the help output shown in Telegram and on the homepage.
+
+## Production deploy command
+
+Billy can trigger a production deploy from chat with:
+
+```text
+deploy production
+```
+
+This runs:
+
+[`scripts/deploy-production.sh`](/Volumes/TechNinjaUg/Projects/Bill/scripts/deploy-production.sh)
+
+The script:
+
+- fetches `origin/main`
+- checks out `main`
+- pulls the latest changes with `--ff-only`
+- runs `php artisan optimize:clear`
+- runs `php artisan config:clear`
+
+Enable it only for trusted chats via `.env`:
+
+```text
+BILLY_DEPLOY_SCRIPT=/var/www/billy/scripts/deploy-production.sh
+BILLY_DEPLOY_ALLOWED_CHATS=telegram:123456789
+```
+
+Use the chat identifier from your Telegram or WhatsApp session. Billy will reject deploy requests from any chat not listed in `BILLY_DEPLOY_ALLOWED_CHATS`.
+
+## Promotion workflow
+
+Billy now supports a simple branch-promotion flow from chat:
+
+```text
+use owner/repo
+check prs develop
+review #123 approve Ready for develop
+merge #123 squash
+open pr main from develop Promote develop to main
+check prs main
+merge #124 squash
+deploy production
+```
+
+Useful commands:
+
+- `check prs main`: list open pull requests targeting `main`
+- `check prs develop`: list open pull requests targeting `develop`
+- `open pr main from develop Promote develop to main`: create a PR from `develop` into `main`
+- `open pr develop from feature/my-work Promote feature/my-work to develop`: create a PR from a feature branch into `develop`
 
 ## Notes
 
