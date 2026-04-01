@@ -172,6 +172,51 @@ Billy's visible command list lives in:
 
 Update `command_reference` there when you want to change the help output shown in Telegram and on the homepage.
 
+## Dashboard login
+
+Billy's dashboard at `/` is protected by session login.
+
+Create an admin user in production, then sign in at:
+
+```text
+/login
+```
+
+You can seed the admin user from environment variables:
+
+```text
+ADMIN_USER_NAME="Billy Admin"
+ADMIN_USER_EMAIL=admin@example.com
+ADMIN_USER_PASSWORD=change-this-password
+```
+
+Then run:
+
+```bash
+php artisan db:seed --class=AdminUserSeeder
+```
+
+## Integration settings UI
+
+After signing in, open:
+
+```text
+/settings
+```
+
+There you can manage and store:
+
+- `GITHUB_APP_ID`
+- `GITHUB_APP_PRIVATE_KEY`
+- `GITHUB_ALLOWED_REPOSITORIES`
+- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_WEBHOOK_SECRET`
+- `WHATSAPP_TOKEN`
+- `WHATSAPP_PHONE_NUMBER_ID`
+- `WHATSAPP_VERIFY_TOKEN`
+
+Billy stores these in the database and loads them dynamically at runtime. Sensitive secret fields are encrypted before storage.
+
 ## Production deploy command
 
 Billy can trigger a production deploy from chat with:
