@@ -8,6 +8,8 @@ return [
         'check prs',
         'check prs main',
         'check prs owner/repo',
+        'check conflicts #42',
+        'resolve conflicts #42',
         'open pr main from develop Promote develop to main',
         'show #42',
         'show owner/repo#42',
