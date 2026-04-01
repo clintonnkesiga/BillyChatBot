@@ -12,6 +12,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->validateCsrfTokens(except: [
+            'webhooks/github',
             'webhooks/telegram',
             'webhooks/whatsapp',
         ]);

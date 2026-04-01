@@ -434,9 +434,22 @@ pre {
     border-radius: 16px;
     background: linear-gradient(180deg, rgba(242, 248, 255, 0.95), rgba(255, 255, 255, 0.92));
     border: 1px solid rgba(23, 32, 51, 0.08);
+}
+
+.command-syntax {
+    display: block;
+    color: var(--ink);
     font-family: "IBM Plex Mono", "SFMono-Regular", monospace;
-    font-size: 0.9rem;
+    font-size: 0.92rem;
+    font-weight: 700;
     line-height: 1.5;
+}
+
+.command-description {
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: 0.88rem;
+    line-height: 1.55;
 }
 
 .info-grid {

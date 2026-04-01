@@ -7,11 +7,17 @@ Billy is a Laravel-based chat bot backend for GitHub pull request operations. It
 ```text
 help
 deploy production
+confirm deploy
+cancel deploy
 use owner/repo
 prs
 check prs
 check prs main
 check prs owner/repo
+checks #42
+approve and merge #42
+assign #42 alice,bob
+label #42 release,urgent
 open pr main from develop Promote develop to main
 show #42
 show owner/repo#42
@@ -32,6 +38,7 @@ GITHUB_TOKEN=github_pat_or_installation_token
 GITHUB_APP_ID=
 GITHUB_APP_PRIVATE_KEY=
 GITHUB_ALLOWED_REPOSITORIES=owner/repo,owner/another-repo
+GITHUB_WEBHOOK_SECRET=
 
 TELEGRAM_BOT_TOKEN=telegram_bot_token
 TELEGRAM_WEBHOOK_SECRET=random_shared_secret
@@ -51,11 +58,12 @@ Expose the Laravel app publicly and register these endpoints:
 
 ```text
 POST /webhooks/telegram
+POST /webhooks/github
 GET  /webhooks/whatsapp
 POST /webhooks/whatsapp
 ```
 
-Telegram should send the `X-Telegram-Bot-Api-Secret-Token` header matching `TELEGRAM_WEBHOOK_SECRET`. WhatsApp verification uses `WHATSAPP_VERIFY_TOKEN`.
+Telegram should send the `X-Telegram-Bot-Api-Secret-Token` header matching `TELEGRAM_WEBHOOK_SECRET`. GitHub can optionally sign deliveries with `GITHUB_WEBHOOK_SECRET`. WhatsApp verification uses `WHATSAPP_VERIFY_TOKEN`.
 
 ## Local setup
 
@@ -99,6 +107,7 @@ GITHUB_TOKEN=
 GITHUB_APP_ID=1234567
 GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----"
 GITHUB_ALLOWED_REPOSITORIES=owner/repo,owner/another-repo
+GITHUB_WEBHOOK_SECRET=github_webhook_secret
 
 TELEGRAM_BOT_TOKEN=telegram_bot_token
 TELEGRAM_WEBHOOK_SECRET=random_shared_secret
@@ -225,6 +234,13 @@ Billy can trigger a production deploy from chat with:
 deploy production
 ```
 
+Billy requires a second confirmation from the same chat before the deploy runs:
+
+```text
+confirm deploy
+cancel deploy
+```
+
 This runs:
 
 [`scripts/deploy-production.sh`](/Volumes/TechNinjaUg/Projects/Bill/scripts/deploy-production.sh)
@@ -236,6 +252,23 @@ The script:
 - pulls the latest changes with `--ff-only`
 - runs `php artisan optimize:clear`
 - runs `php artisan config:clear`
+
+## GitHub notifications
+
+Billy can broadcast notifications into Telegram and WhatsApp chats when:
+
+- a PR targeting `main` is opened
+- a status check fails
+- a PR merge succeeds
+- a production deploy fails
+
+To enable GitHub-originated notifications, point your GitHub App webhook to:
+
+```text
+POST /webhooks/github
+```
+
+Set `GITHUB_WEBHOOK_SECRET` if you want Billy to verify the `X-Hub-Signature-256` header.
 
 Enable it only for trusted chats via `.env`:
 

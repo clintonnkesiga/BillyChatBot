@@ -257,6 +257,36 @@ class GitHubPullRequestService
             : ['message' => (string) $response->body()];
     }
 
+    /**
+     * @param  array<int, string>  $reviewers
+     * @return array<string, mixed>
+     */
+    public function requestReviewers(string $repository, int $pullRequestNumber, array $reviewers): array
+    {
+        return $this->repositoryClient($repository)
+            ->post("/repos/{$repository}/pulls/{$pullRequestNumber}/requested_reviewers", [
+                'reviewers' => array_values($reviewers),
+            ])
+            ->throw()
+            ->json();
+    }
+
+    /**
+     * @param  array<int, string>  $labels
+     * @return array<int, array<string, mixed>>
+     */
+    public function addLabels(string $repository, int $pullRequestNumber, array $labels): array
+    {
+        $payload = $this->repositoryClient($repository)
+            ->post("/repos/{$repository}/issues/{$pullRequestNumber}/labels", [
+                'labels' => array_values($labels),
+            ])
+            ->throw()
+            ->json();
+
+        return is_array($payload) ? $payload : [];
+    }
+
     private function repositoryClient(string $repository): PendingRequest
     {
         $token = (string) config('services.github.token');

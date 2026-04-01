@@ -42,6 +42,7 @@ return [
             'private_key' => env('GITHUB_APP_PRIVATE_KEY'),
         ],
         'allowed_repositories' => env('GITHUB_ALLOWED_REPOSITORIES', ''),
+        'webhook_secret' => env('GITHUB_WEBHOOK_SECRET'),
     ],
 
     'telegram' => [
