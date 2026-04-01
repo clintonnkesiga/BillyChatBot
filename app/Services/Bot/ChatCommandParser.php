@@ -22,6 +22,14 @@ class ChatCommandParser
             return new ParsedCommand('deploy_production');
         }
 
+        if (preg_match('/^confirm deploy$/i', $normalized) === 1) {
+            return new ParsedCommand('confirm_deploy_production');
+        }
+
+        if (preg_match('/^cancel deploy$/i', $normalized) === 1) {
+            return new ParsedCommand('cancel_deploy_production');
+        }
+
         if (preg_match('/^(?:create pr|open pr)\s+(.+)$/i', $normalized, $matches) === 1) {
             return new ParsedCommand('create_pull_request', $this->parseCreatePullRequestArguments($matches[1]));
         }
@@ -42,6 +50,20 @@ class ChatCommandParser
             return new ParsedCommand('approve_and_merge_pull_request', [
                 ...$this->parsePullRequestReference($matches[1]),
                 'method' => strtolower($matches[2] ?: 'squash'),
+            ]);
+        }
+
+        if (preg_match('/^assign\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)\s+(.+)$/is', $text, $matches) === 1) {
+            return new ParsedCommand('assign_reviewers', [
+                ...$this->parsePullRequestReference($matches[1]),
+                'reviewers' => $this->parseCommaSeparatedList($matches[2]),
+            ]);
+        }
+
+        if (preg_match('/^label\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)\s+(.+)$/is', $text, $matches) === 1) {
+            return new ParsedCommand('label_pull_request', [
+                ...$this->parsePullRequestReference($matches[1]),
+                'labels' => $this->parseCommaSeparatedList($matches[2]),
             ]);
         }
 
@@ -174,5 +196,22 @@ class ChatCommandParser
             'title' => $title,
             'body' => '',
         ];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function parseCommaSeparatedList(string $value): array
+    {
+        $items = array_values(array_filter(array_map(
+            static fn (string $item): string => trim($item),
+            explode(',', $value)
+        ), static fn (string $item): bool => $item !== ''));
+
+        if ($items === []) {
+            throw new InvalidArgumentException('Provide at least one value after the command.');
+        }
+
+        return $items;
     }
 }
