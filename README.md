@@ -1,11 +1,166 @@
-# BillyChatBot
+# Billy PR Bot
 
-A chatbot application project.
+Billy is a Laravel-based chat bot backend for GitHub pull request operations. It accepts inbound Telegram and WhatsApp webhooks, turns chat messages into PR commands, then executes those commands against GitHub.
 
-## Getting Started
+## Supported chat commands
 
-Clone the repository and follow the setup instructions.
+```text
+help
+use owner/repo
+show #42
+show owner/repo#42
+comment #42 Please add a regression test
+review #42 approve Looks good
+review #42 request-changes The null case is still untested
+merge #42 squash
+```
 
-## License
+If a chat has already run `use owner/repo`, the bot accepts short pull request references like `#42`. Otherwise use the full `owner/repo#42` format.
 
-MIT
+## Environment
+
+Add these values to `.env`:
+
+```text
+GITHUB_TOKEN=github_pat_or_installation_token
+GITHUB_APP_ID=
+GITHUB_APP_PRIVATE_KEY=
+GITHUB_ALLOWED_REPOSITORIES=owner/repo,owner/another-repo
+
+TELEGRAM_BOT_TOKEN=telegram_bot_token
+TELEGRAM_WEBHOOK_SECRET=random_shared_secret
+
+WHATSAPP_TOKEN=meta_cloud_api_token
+WHATSAPP_PHONE_NUMBER_ID=phone_number_id
+WHATSAPP_VERIFY_TOKEN=random_verify_token
+```
+
+Use either `GITHUB_TOKEN` or GitHub App credentials. Billy prefers GitHub App auth when `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` are set.
+
+`GITHUB_ALLOWED_REPOSITORIES` is optional. When set, the bot rejects any repository outside that allow-list. With GitHub App auth enabled, the repository must also have the app installed.
+
+## Webhooks
+
+Expose the Laravel app publicly and register these endpoints:
+
+```text
+POST /webhooks/telegram
+GET  /webhooks/whatsapp
+POST /webhooks/whatsapp
+```
+
+Telegram should send the `X-Telegram-Bot-Api-Secret-Token` header matching `TELEGRAM_WEBHOOK_SECRET`. WhatsApp verification uses `WHATSAPP_VERIFY_TOKEN`.
+
+## Local setup
+
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+php artisan migrate
+npm install
+npm run build
+php artisan serve
+```
+
+## Production hosting
+
+Billy is a standard Laravel app, so a typical production setup is:
+
+```text
+Nginx -> PHP-FPM -> Laravel
+```
+
+Use this deployment flow on your server:
+
+```bash
+git clone <your-repo-url> /var/www/billy
+cd /var/www/billy
+cp .env.example .env
+php artisan key:generate
+./scripts/deploy.sh
+```
+
+Production `.env` minimum:
+
+```text
+APP_NAME=Billy
+APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://your-domain.com
+
+GITHUB_TOKEN=
+GITHUB_APP_ID=1234567
+GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----"
+GITHUB_ALLOWED_REPOSITORIES=owner/repo,owner/another-repo
+
+TELEGRAM_BOT_TOKEN=telegram_bot_token
+TELEGRAM_WEBHOOK_SECRET=random_shared_secret
+
+WHATSAPP_TOKEN=meta_cloud_api_token
+WHATSAPP_PHONE_NUMBER_ID=phone_number_id
+WHATSAPP_VERIFY_TOKEN=random_verify_token
+```
+
+Nginx should point the site root to `public/` and forward PHP requests to PHP-FPM. After that:
+
+1. Point your domain to the server and enable HTTPS.
+2. Set Telegram webhook URL to `https://your-domain.com/webhooks/telegram`.
+3. Set WhatsApp webhook callback URL to `https://your-domain.com/webhooks/whatsapp`.
+4. Run `./scripts/deploy.sh` on each deploy.
+
+If you want zero-downtime deploys, add a process manager and deploy with release directories plus a shared `.env`.
+
+The deploy script supports these optional environment overrides:
+
+```bash
+APP_DIR=/var/www/billy
+PHP_BIN=/usr/bin/php8.4
+COMPOSER_BIN=/usr/local/bin/composer
+NPM_BIN=/usr/bin/npm
+PHP_FPM_SERVICE=php8.4-fpm
+WEB_USER=www-data
+RUN_MIGRATIONS=1
+INSTALL_NODE_DEPS=1
+BUILD_FRONTEND=1
+./scripts/deploy.sh
+```
+
+What the script does:
+
+- Installs production Composer dependencies.
+- Optionally installs Node dependencies and builds Vite assets.
+- Clears old Laravel caches.
+- Runs database migrations with `--force`.
+- Rebuilds Laravel config, route, and view caches.
+- Runs `php artisan billy:github-app:check`.
+- Ensures the Laravel writable directories exist.
+- Optionally fixes writable directory ownership and reloads PHP-FPM.
+
+## GitHub App validation
+
+Before you connect Telegram and WhatsApp, validate Billy's GitHub App setup directly on the server:
+
+```bash
+php artisan billy:github-app:check
+```
+
+To validate specific repositories explicitly:
+
+```bash
+php artisan billy:github-app:check --repo=owner/repo --repo=owner/another-repo
+```
+
+The command verifies:
+
+- Billy is using GitHub App auth.
+- The app credentials are valid.
+- The app is installed on each target repository.
+- Billy can access repository metadata with the installation token.
+
+## Notes
+
+- GitHub review actions use the Pull Request Reviews API.
+- Billy supports GitHub App installation auth and will scope itself to repos where the app is installed.
+- Merge defaults to `squash` unless you specify `merge` or `rebase`.
+- All bot actions are stored in the `command_logs` table for auditability.
