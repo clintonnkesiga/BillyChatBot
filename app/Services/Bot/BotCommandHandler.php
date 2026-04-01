@@ -648,11 +648,31 @@ class BotCommandHandler
     {
         $default = $session->defaultRepository?->full_name ?? 'not set';
         $commands = config('billy.command_reference', []);
+        $formattedCommands = collect(is_array($commands) ? $commands : [])
+            ->map(function (mixed $entry): string {
+                if (is_array($entry)) {
+                    $command = trim((string) ($entry['command'] ?? ''));
+                    $description = trim((string) ($entry['description'] ?? ''));
+
+                    if ($command === '') {
+                        return '';
+                    }
+
+                    return $description !== ''
+                        ? $command.' - '.$description
+                        : $command;
+                }
+
+                return trim((string) $entry);
+            })
+            ->filter()
+            ->values()
+            ->all();
 
         return implode("\n", array_filter([
             'PR bot commands:',
             "Default repo: {$default}",
-            ...$commands,
+            ...$formattedCommands,
         ]));
     }
 

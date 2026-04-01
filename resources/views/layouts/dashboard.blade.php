@@ -59,7 +59,9 @@
             .command-cloud{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
             .command-chip{display:inline-flex;align-items:center;padding:8px 12px;border-radius:999px;background:rgba(15,123,108,.08);color:var(--accent);font-size:.78rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
             .command-list{display:grid;gap:10px}
-            .command-item{padding:14px 16px;border-radius:16px;background:linear-gradient(180deg, rgba(242,248,255,.95), rgba(255,255,255,.92));border:1px solid rgba(23,32,51,.08);font-family:"IBM Plex Mono","SFMono-Regular",monospace;font-size:.9rem;line-height:1.5}
+            .command-item{padding:14px 16px;border-radius:16px;background:linear-gradient(180deg, rgba(242,248,255,.95), rgba(255,255,255,.92));border:1px solid rgba(23,32,51,.08)}
+            .command-syntax{display:block;color:var(--ink);font-family:"IBM Plex Mono","SFMono-Regular",monospace;font-size:.92rem;font-weight:700;line-height:1.5}
+            .command-description{margin:8px 0 0;color:var(--muted);font-size:.88rem;line-height:1.55}
             .info-grid{display:grid;gap:12px}
             .info-row{display:grid;gap:6px;padding:16px;border-radius:18px;background:linear-gradient(180deg, rgba(255,255,255,.96), rgba(242,248,255,.88));border:1px solid rgba(23,32,51,.08)}
             .info-label{color:var(--muted);font-size:.78rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}

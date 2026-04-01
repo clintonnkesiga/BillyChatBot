@@ -55,7 +55,12 @@
                 </div>
                 <div class="command-list">
                     @foreach ($commandReference as $command)
-                        <div class="command-item">{{ $command }}</div>
+                        <div class="command-item">
+                            <code class="command-syntax">{{ is_array($command) ? ($command['command'] ?? '') : $command }}</code>
+                            @if (is_array($command) && ! empty($command['description']))
+                                <p class="command-description">{{ $command['description'] }}</p>
+                            @endif
+                        </div>
                     @endforeach
                 </div>
             </article>
