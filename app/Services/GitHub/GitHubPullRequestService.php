@@ -142,6 +142,25 @@ class GitHubPullRequestService
     }
 
     /**
+     * @return array{pull_request: array<string, mixed>, checks: array<string, mixed>}
+     */
+    public function getPullRequestChecks(string $repository, int $pullRequestNumber): array
+    {
+        $pullRequest = $this->getPullRequest($repository, $pullRequestNumber);
+        $headSha = (string) data_get($pullRequest, 'head.sha', '');
+        $checks = $headSha !== '' ? $this->getCommitChecks($repository, $headSha) : [
+            'state' => 'unknown',
+            'statuses' => [],
+            'total_count' => 0,
+        ];
+
+        return [
+            'pull_request' => $pullRequest,
+            'checks' => $checks,
+        ];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function submitReview(string $repository, int $pullRequestNumber, string $event, string $body = ''): array
@@ -177,12 +196,22 @@ class GitHubPullRequestService
      */
     public function merge(string $repository, int $pullRequestNumber, string $method): array
     {
-        return $this->repositoryClient($repository)
-            ->put("/repos/{$repository}/pulls/{$pullRequestNumber}/merge", [
-                'merge_method' => $method,
-            ])
-            ->throw()
-            ->json();
+        try {
+            return $this->repositoryClient($repository)
+                ->put("/repos/{$repository}/pulls/{$pullRequestNumber}/merge", [
+                    'merge_method' => $method,
+                ])
+                ->throw()
+                ->json();
+        } catch (RequestException $exception) {
+            $status = $exception->response?->status();
+
+            if (in_array($status, [405, 409, 422], true)) {
+                throw new RuntimeException($this->mergeFailureMessage($repository, $pullRequestNumber));
+            }
+
+            throw $exception;
+        }
     }
 
     /**
@@ -270,6 +299,76 @@ class GitHubPullRequestService
                 'statuses' => [],
                 'total_count' => 0,
             ];
+        }
+    }
+
+    private function mergeFailureMessage(string $repository, int $pullRequestNumber): string
+    {
+        try {
+            $diagnostics = $this->getPullRequestChecks($repository, $pullRequestNumber);
+            $pullRequest = $diagnostics['pull_request'];
+            $checks = $diagnostics['checks'];
+            $mergeableState = (string) ($pullRequest['mergeable_state'] ?? 'unknown');
+            $checkState = (string) ($checks['state'] ?? 'unknown');
+            $reasons = [];
+
+            if (($pullRequest['draft'] ?? false) === true) {
+                $reasons[] = 'the pull request is still a draft';
+            }
+
+            if ($mergeableState === 'dirty') {
+                $reasons[] = 'there are unresolved merge conflicts';
+            }
+
+            if ($mergeableState === 'behind') {
+                $reasons[] = 'the branch is behind the base branch';
+            }
+
+            if (in_array($mergeableState, ['blocked', 'unstable'], true)) {
+                $reasons[] = 'required checks or reviews are still blocking the merge';
+            }
+
+            if ($checkState === 'failure') {
+                $reasons[] = 'one or more status checks are failing';
+            }
+
+            if ($checkState === 'pending') {
+                $reasons[] = 'status checks are still pending';
+            }
+
+            if ($reasons === []) {
+                $reasons[] = 'GitHub has not marked the pull request as mergeable yet';
+            }
+
+            $statusDetails = collect((array) ($checks['statuses'] ?? []))
+                ->take(4)
+                ->map(fn (array $status): string => sprintf(
+                    '%s:%s',
+                    (string) ($status['context'] ?? 'check'),
+                    (string) ($status['state'] ?? 'unknown'),
+                ))
+                ->implode(', ');
+
+            $message = sprintf(
+                'Billy could not merge %s#%d because %s.',
+                $repository,
+                $pullRequestNumber,
+                implode('; ', array_unique($reasons)),
+            );
+
+            $message .= sprintf(
+                "\nMergeable state: %s | Checks: %s",
+                $mergeableState !== '' ? strtoupper($mergeableState) : 'UNKNOWN',
+                $checkState !== '' ? strtoupper($checkState) : 'UNKNOWN',
+            );
+
+            if ($statusDetails !== '') {
+                $message .= "\nStatus details: ".$statusDetails;
+            }
+
+            return $message;
+        } catch (\Throwable) {
+            return "Billy could not merge {$repository}#{$pullRequestNumber} because GitHub reported it is not mergeable right now.";
         }
     }
 
