@@ -275,7 +275,7 @@ class GitHubPullRequestService
     private function appJwt(): string
     {
         $appId = (string) config('services.github.app_id');
-        $privateKey = str_replace('\n', "\n", (string) config('services.github.app.private_key'));
+        $privateKey = $this->normalizePrivateKey((string) config('services.github.app.private_key'));
 
         if ($appId === '' || trim($privateKey) === '') {
             throw new RuntimeException('GitHub App credentials are not configured.');
@@ -294,12 +294,40 @@ class GitHubPullRequestService
 
         $signatureInput = $header.'.'.$payload;
         $signature = '';
+        $opensslKey = openssl_pkey_get_private($privateKey);
 
-        if (! openssl_sign($signatureInput, $signature, $privateKey, OPENSSL_ALGO_SHA256)) {
-            throw new RuntimeException('Unable to sign GitHub App JWT with the configured private key.');
+        if ($opensslKey === false) {
+            throw new RuntimeException('GitHub App private key is invalid. Store the PEM exactly as downloaded or as a single-line string with \\n separators.');
+        }
+
+        try {
+            if (! openssl_sign($signatureInput, $signature, $opensslKey, OPENSSL_ALGO_SHA256)) {
+                throw new RuntimeException('Unable to sign GitHub App JWT with the configured private key.');
+            }
+        } finally {
+            if ($opensslKey instanceof \OpenSSLAsymmetricKey) {
+                openssl_free_key($opensslKey);
+            }
         }
 
         return $signatureInput.'.'.$this->base64UrlEncode($signature);
+    }
+
+    private function normalizePrivateKey(string $privateKey): string
+    {
+        $privateKey = trim(str_replace('\n', "\n", $privateKey));
+
+        if ($privateKey === '') {
+            return '';
+        }
+
+        $lines = array_map(
+            static fn (string $line): string => trim($line),
+            preg_split("/\r\n|\n|\r/", $privateKey) ?: []
+        );
+        $lines = array_values(array_filter($lines, static fn (string $line): bool => $line !== ''));
+
+        return implode("\n", $lines);
     }
 
     private function base64UrlEncode(string $value): string

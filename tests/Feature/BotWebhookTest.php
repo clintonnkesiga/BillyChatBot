@@ -14,6 +14,8 @@ class BotWebhookTest extends TestCase
     #[Test]
     public function telegram_webhook_sets_default_repository_and_replies(): void
     {
+        config()->set('services.github.app_id', '');
+        config()->set('services.github.app.private_key', '');
         config()->set('services.github.allowed_repositories', '');
         config()->set('services.telegram.bot_token', 'telegram-token');
         config()->set('services.telegram.webhook_secret', 'shared-secret');
@@ -54,6 +56,8 @@ class BotWebhookTest extends TestCase
     public function telegram_webhook_can_show_pull_request_details_from_github(): void
     {
         config()->set('services.github.token', 'github-token');
+        config()->set('services.github.app_id', '');
+        config()->set('services.github.app.private_key', '');
         config()->set('services.github.allowed_repositories', '');
         config()->set('services.telegram.bot_token', 'telegram-token');
         config()->set('services.telegram.webhook_secret', 'shared-secret');
