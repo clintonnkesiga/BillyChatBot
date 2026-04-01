@@ -82,6 +82,12 @@ class BotCommandHandler
                 $command->arguments['repository'],
                 (int) $command->arguments['pull_request_number'],
             ),
+            'approve_and_merge_pull_request' => $this->approveAndMergePullRequest(
+                $session,
+                $command->arguments['repository'],
+                (int) $command->arguments['pull_request_number'],
+                (string) $command->arguments['method'],
+            ),
             'check_pull_request_conflicts' => $this->checkPullRequestConflicts(
                 $session,
                 $command->arguments['repository'],
@@ -283,6 +289,54 @@ class BotCommandHandler
             $repositoryModel,
             $pullRequestNumber,
             $summary,
+        ];
+    }
+
+    /**
+     * @return array{0:string,1:RepositoryConnection,2:int,3:array<string, mixed>}
+     */
+    private function approveAndMergePullRequest(ChatSession $session, ?string $repository, int $pullRequestNumber, string $method): array
+    {
+        $repositoryModel = $this->resolveRepository($session, $repository);
+        $diagnostics = $this->gitHub->getPullRequestChecks($repositoryModel->full_name, $pullRequestNumber);
+        $pullRequest = $diagnostics['pull_request'];
+        $checks = $diagnostics['checks'];
+        $mergeableState = (string) ($pullRequest['mergeable_state'] ?? 'unknown');
+        $checkState = (string) ($checks['state'] ?? 'unknown');
+
+        if (($pullRequest['draft'] ?? false) === true) {
+            throw new RuntimeException("Billy cannot approve and merge {$repositoryModel->full_name}#{$pullRequestNumber} while it is still a draft.");
+        }
+
+        if (in_array($mergeableState, ['dirty', 'behind', 'blocked', 'unstable', 'unknown'], true)) {
+            throw new RuntimeException(
+                "Billy cannot approve and merge {$repositoryModel->full_name}#{$pullRequestNumber} yet. ".
+                "Mergeable state is ".Str::upper($mergeableState).". Run \"checks #{$pullRequestNumber}\" or \"check conflicts #{$pullRequestNumber}\" first."
+            );
+        }
+
+        if (in_array($checkState, ['pending', 'failure', 'error'], true)) {
+            throw new RuntimeException(
+                "Billy cannot approve and merge {$repositoryModel->full_name}#{$pullRequestNumber} because checks are ".Str::upper($checkState).'.'
+            );
+        }
+
+        $reviewPayload = $this->gitHub->submitReview(
+            $repositoryModel->full_name,
+            $pullRequestNumber,
+            'approve',
+            'Approved by Billy before merge.',
+        );
+        $mergePayload = $this->gitHub->merge($repositoryModel->full_name, $pullRequestNumber, $method);
+
+        return [
+            "Approved and merged {$repositoryModel->full_name}#{$pullRequestNumber} using {$method}.",
+            $repositoryModel,
+            $pullRequestNumber,
+            [
+                'review' => $reviewPayload,
+                'merge' => $mergePayload,
+            ],
         ];
     }
 
