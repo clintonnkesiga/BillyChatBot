@@ -5,19 +5,19 @@
 @section('page_subtitle', 'This dashboard tracks Billy activity across GitHub, Telegram, and WhatsApp while keeping release commands and deployment automation in one place.')
 
 @section('content')
-    <main class="dashboard-shell">
-        <section class="hero-panel">
-            <div class="hero-topline">
-                <span class="hero-dot"></span>
-                <span class="hero-badge">WhatsApp + Telegram + GitHub</span>
-            </div>
-            <h1 class="hero-titl">Release control, without leaving chat.</h1>
-            <p class="hero-copy">Billy watches the release lane, turns chat messages into pull-request actions, and keeps production updates auditable. Review feature work, promote develop into main, and deploy from one control room.</p>
-            <div class="hero-rail">
-                <span class="rail-chip">Review</span>
-                <span class="rail-chip">Promote</span>
-                <span class="rail-chip">Deploy</span>
-                <span class="rail-chip">Audit</span>
+    <main class="grid">
+        <section class="hero">
+            <p class="eyebrow">WhatsApp + Telegram + GitHub</p>
+            <p class="lede">This app receives Telegram and WhatsApp messages, translates them into PR actions, and executes them against GitHub with an auditable command log.</p>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;">
+                <article class="card stat-card">
+                    <span class="stat-label">Tracked repositories</span>
+                    <strong class="stat-value">{{ $repositoryCount }}</strong>
+                </article>
+                <article class="card stat-card">
+                    <span class="stat-label">Commands executed</span>
+                    <strong class="stat-value">{{ $commandCount }}</strong>
+                </article>
             </div>
         </section>
 
